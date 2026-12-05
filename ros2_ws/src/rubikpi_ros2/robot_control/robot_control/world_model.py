@@ -146,7 +146,13 @@ def world_from_dict(data, source=''):
             if sx <= 0 or sy <= 0:
                 raise WorldError(f'obstacle {i}: size must be positive')
             boxes.append(Box(float(cx), float(cy), float(sx) / 2.0, float(sy) / 2.0))
-        radius = float(data['robot']['radius'])
+        robot = data.get('robot') or {}
+        if 'radius' in robot:
+            radius = float(robot['radius'])
+        else:  # HW5: the farthest point of the chassis footprint from the turning point
+            fp = data['coverage']['footprint']
+            radius = math.hypot(max(float(fp['front']), float(fp['back'])),
+                                float(fp['half_width']))
         start = _pose(data['start'], 'start')
         goal = _pose(data['goal'], 'goal', allow_null_theta=True)
         landmarks = {}
