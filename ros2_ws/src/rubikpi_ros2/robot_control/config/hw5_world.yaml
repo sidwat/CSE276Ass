@@ -3,40 +3,40 @@
 # Read by: the coverage planner (hw5 plan / hw5_launch.py), the EKF in roomba_node (landmarks and
 # start pose, via world_file) and hw5 sim / hw5 eval. Edit it after measuring the arena.
 #
-# World frame (same as HW3/HW4): origin at the south-west corner of the 10 ft square, x east,
-# y north, metres, radians, yaw counter-clockwise from +x. 1 ft = 0.3048 m.
-# The square [0, 3.048]^2 is the area to cover; the virtual fence is its edge.
+# World frame (same as HW3/HW4): origin at the south-west corner, x east, y north, metres,
+# radians, yaw counter-clockwise from +x. The arena was measured as a 3.00 m square (as in HW3):
+# the wall tags sit on its edges at x/y = 0 and 3.00. [0, 3.00]^2 is the area to cover; the
+# virtual fence is its edge.
 
 arena:
-  size: 3.048          # m (10 ft)
+  size: 3.00           # m, measured (nominally 10 ft = 3.048 m)
 
 obstacles: []          # optional keep-out boxes (HW4 format); none for HW5
 
 # --- The robot ---------------------------------------------------------------------------------
 # The whole chassis is the "brush": everything under its footprint counts as covered.
-# MEASURE these from the midpoint of the wheel axle (the point the robot turns about):
-#   front: to the front edge, back: to the back edge, half_width: to either side.
-# radius (for the world loader) is computed from them when left out.
+# Measured 2026-12-04: a 16 cm x 16 cm square, the wheel axle midpoint (the point it turns
+# about) taken as its centre. Distances from that point: front / back edge, half the width.
+# (A round chassis would be given as radius: r instead.)
 coverage:
   footprint:
-    front: 0.10        # m  MEASURE
-    back: 0.06         # m  MEASURE
-    half_width: 0.08   # m  MEASURE (half the chassis width)
+    front: 0.08        # m
+    back: 0.08         # m
+    half_width: 0.08   # m
   tool_width: 0.0      # m swept per lane; 0 = the whole chassis width (2 * half_width)
   # Lateral error each lane may have and still overlap its neighbours: lanes are spaced
   # width - 2 * cross_track, i.e. neighbouring lanes overlap by 2 * cross_track.
   # HW4 logs: estimated track within 2.4 cm of the leg half the time, 5 cm at the 95th
   # percentile; the new line tracker steers onto the lane line, so 4 cm is conservative.
   cross_track: 0.04
-  # Gap the body keeps from the arena edge on the planned path. Every cm costs about 1.3% of
-  # coverage; the HW3 wall tags sit ~4 cm outside the square. In simulation (hw5 sim, 4 seeds)
-  # 4 cm / 8 cm kept the true body within 2 cm of the edge (94% coverage); 3 cm / 6 cm gave
-  # 96% but let it reach 6 cm past the edge, into the walls.
-  wall_margin: 0.04
-  # Gap kept where the robot turns in place or drives at a wall (corners, lane ends). Along a
-  # wall the along-track estimate is weaker than the sideways one (the tags that would fix it
-  # are out of view), so this one is larger; it costs almost no coverage (the edge pass sweeps
-  # those ends anyway).
+  # Gap the body keeps from the arena edge when driving along it. Every cm costs about 1.3% of
+  # coverage. The wall tags stand on the edge itself, so the true body should never cross it.
+  # Sim, 16 seeds, with edge_k_sigma 1.0 (config/hw5.yaml): 5 cm -> 93.1% coverage, worst
+  # 4 mm past the edge; 4 cm -> 93.8%, but up to 1.6 cm past it.
+  wall_margin: 0.05
+  # Gap kept where the robot turns or drives at a wall (corners, lane ends): along a wall the
+  # along-track estimate is weaker than the sideways one (the tags that would fix it are out of
+  # view). Turn inset = corner radius (11.3 cm) + end_margin; the dock is there.
   end_margin: 0.08
   edge_pass: true      # sweep along all four edges first (covers the band lanes cannot reach)
   lane_axis: x         # lanes run east-west: the camera faces the east / west wall tags
@@ -44,29 +44,29 @@ coverage:
   strategy: lawnmower  # or bounce (random-bounce baseline, for comparison)
   bounce_time: 600.0   # s the bounce baseline runs before docking
 
-# Start = dock: south-west corner at the turn inset (radius + end_margin from both edges),
-# facing east. Tape this spot on the floor and place the robot on it for every run.
-start: [0.208, 0.208, 0.0]
-goal: [0.208, 0.208, 0.0]   # unused by the coverage planner (the world loader requires it)
+# Start: 15 cm from the south and west edges, facing east. Tape this spot on the floor and
+# place the robot on it for every run. The plan first moves to the turn inset (the dock).
+start: [0.15, 0.15, 0.0]
+goal: [0.15, 0.15, 0.0]     # unused by the coverage planner (the world loader requires it)
 
-# --- AprilTag landmarks (36h11, 0.173 m) -------------------------------------------------------
-# 12 tags, 3 per wall at 0.5 / 1.524 / 2.548 m, in the LM1 / LM2 pattern of the HW5 figure:
-#   north (W->E): LM1 LM2 LM1   east (N->S): LM1 LM2 LM1
-#   south (W->E): LM2 LM1 LM2   west (N->S): LM1 LM2 LM1
-# x, y = tag centre; yaw = the direction its printed face points (into the arena). Mount each
-# tag upright with its centre at camera height. Ids 10-13 are the four new tags; every id must
-# be in apriltag_ros/cfg/tags_36h11.yaml (0-29 already are).
-# Nominal positions: MEASURE every tag (HW3 found the wall tags ~4 cm outside the square).
+# --- AprilTag landmarks (36h11, 0.173 m), measured 2026-12-04 ----------------------------------
+# x, y = tag centre; yaw = the direction its printed face points (into the arena). Every id must
+# be in apriltag_ros/cfg/tags_36h11.yaml (0-29 already are). The middle tag of each wall
+# (10-13) is new for HW5.
 landmarks:
-  - {id: 3,  x: 0.500, y: 3.088, yaw: -1.5708}   # LM1 north, west
-  - {id: 10, x: 1.524, y: 3.088, yaw: -1.5708}   # LM2 north, middle (new)
-  - {id: 1,  x: 2.548, y: 3.088, yaw: -1.5708}   # LM1 north, east
-  - {id: 7,  x: 3.088, y: 2.548, yaw: 3.1416}    # LM1 east, north
-  - {id: 11, x: 3.088, y: 1.524, yaw: 3.1416}    # LM2 east, middle (new)
-  - {id: 0,  x: 3.088, y: 0.500, yaw: 3.1416}    # LM1 east, south
-  - {id: 9,  x: 0.500, y: -0.040, yaw: 1.5708}   # LM2 south, west
-  - {id: 5,  x: 1.524, y: -0.040, yaw: 1.5708}   # LM1 south, middle
-  - {id: 12, x: 2.548, y: -0.040, yaw: 1.5708}   # LM2 south, east (new)
-  - {id: 4,  x: -0.040, y: 2.548, yaw: 0.0}      # LM1 west, north
-  - {id: 13, x: -0.040, y: 1.524, yaw: 0.0}      # LM2 west, middle (new)
-  - {id: 8,  x: -0.040, y: 0.500, yaw: 0.0}      # LM1 west, south
+  # north wall (faces south)
+  - {id: 3,  x: 0.62, y: 3.00, yaw: -1.5708}
+  - {id: 13, x: 1.30, y: 3.00, yaw: -1.5708}
+  - {id: 1,  x: 2.38, y: 3.00, yaw: -1.5708}
+  # west wall (faces east)
+  - {id: 8,  x: 0.00, y: 0.74, yaw: 0.0}
+  - {id: 12, x: 0.00, y: 1.51, yaw: 0.0}
+  - {id: 4,  x: 0.00, y: 2.27, yaw: 0.0}
+  # south wall (faces north)
+  - {id: 9,  x: 0.49, y: 0.00, yaw: 1.5708}
+  - {id: 11, x: 1.50, y: 0.00, yaw: 1.5708}
+  - {id: 5,  x: 2.43, y: 0.00, yaw: 1.5708}
+  # east wall (faces west)
+  - {id: 0,  x: 3.00, y: 0.57, yaw: 3.1416}
+  - {id: 10, x: 3.00, y: 1.37, yaw: 3.1416}
+  - {id: 7,  x: 3.00, y: 2.38, yaw: 3.1416}

@@ -151,8 +151,11 @@ def world_from_dict(data, source=''):
             radius = float(robot['radius'])
         else:  # HW5: the farthest point of the chassis footprint from the turning point
             fp = data['coverage']['footprint']
-            radius = math.hypot(max(float(fp['front']), float(fp['back'])),
-                                float(fp['half_width']))
+            if 'radius' in fp:
+                radius = float(fp['radius'])
+            else:
+                radius = math.hypot(max(float(fp['front']), float(fp['back'])),
+                                    float(fp['half_width']))
         start = _pose(data['start'], 'start')
         goal = _pose(data['goal'], 'goal', allow_null_theta=True)
         landmarks = {}

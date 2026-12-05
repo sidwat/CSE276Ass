@@ -129,9 +129,22 @@ def test_world_file_loads_and_plans():
     s = plan_summary(world, plan, load_params(os.path.join(CONFIG, 'hw5.yaml')))
     assert s['coverage_guaranteed'] < s['coverage_nominal'] <= s['coverage_ceiling'] + 0.005
     assert s['coverage_nominal'] > 0.9
-    # start = the SW turn inset, so the first leg is (almost) empty
+    # the plan starts with a short link from the taped start spot to the SW turn inset
     c = cfg.footprint.radius + cfg.end_margin
-    assert world.start[:2] == pytest.approx((c, c), abs=0.005)
+    assert plan.legs[0].a == pytest.approx(world.start[:2])
+    assert plan.legs[0].length < 0.1 and plan.legs[1].a == pytest.approx((c, c))
+
+
+def test_round_footprint_reaches_its_radius_every_way():
+    fp = Footprint.from_dict({'radius': 0.08})
+    assert fp.is_disc and fp.radius == pytest.approx(0.08) and fp.width == pytest.approx(0.16)
+    for th in (0.0, 0.7, 2.0):
+        assert fp.reach(th, 0.6, 0.8) == pytest.approx(0.08)
+    g = CoverageGrid(L, res=0.005)
+    g.stamp(1.5, 1.5, 0.4, fp)
+    assert g.fraction() * L * L == pytest.approx(math.pi * 0.08 ** 2, rel=0.03)
+    with pytest.raises(WorldError):
+        Footprint.from_dict({'radius': 0.08, 'front': 0.1})
 
 
 # --- coverage grid -------------------------------------------------------------------------------
@@ -252,6 +265,21 @@ def test_tracker_converges_onto_the_lane_line():
     assert max(late) < 0.01
 
 
+def test_edge_legs_shift_inward_with_pose_uncertainty():
+    _, cfg, plan = make()
+    p = BehaviorParams(edge_k_sigma=1.0)
+    k = next(i for i, g in enumerate(plan.legs) if g.kind == 'edge' and g.length > 1.0)
+    leg = plan.legs[k]                      # along the south wall, driving east
+    tr = LegTracker(plan.legs, p, Gains(), L, cfg.wall_margin)
+    tr.index, tr.turning = k, False
+    mid = ((leg.a[0] + leg.b[0]) / 2, leg.a[1])
+    v, w = tr.update(*mid, 0.0, np.diag([1e-4, 1e-4, 1e-4]))
+    assert tr.edge_offset == 0.0 and abs(w) < 1e-6           # sure of itself: stays on the line
+    v, w = tr.update(*mid, 0.0, np.diag([1e-4, 0.09 ** 2, 1e-4]))
+    assert tr.edge_offset == pytest.approx(0.09 - cfg.wall_margin)
+    assert w > 0.0                                            # steers left, away from the wall
+
+
 def test_tracker_turns_in_place_at_lane_ends_and_finishes_all_legs():
     _, _, plan = make()
     legs = plan.legs[:40]
@@ -270,7 +298,7 @@ def test_simulated_lawnmower_run_docks_with_high_coverage():
     res = simulate(world, plan, params, 'lawnmower', seed=3)
     m = sim_metrics(world, cfg, plan, res)
     assert res['completed'] and res['halt_reason'] == 'done'
-    assert m['coverage'] > 0.92
+    assert m['coverage'] > 0.91
     assert m['lane_p95'] < cfg.cross_track
     assert m['min_gap'] > -0.04          # never as far as the HW3 walls
 

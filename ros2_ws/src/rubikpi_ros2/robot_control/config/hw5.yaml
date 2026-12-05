@@ -56,6 +56,10 @@ velocity_control_node:
     max_cross_angle: 0.6
     turn_threshold: 0.45    # rad: larger errors are fixed by turning in place
     end_tolerance: 0.02
+    # Edge pass: shift the line inward by edge_k_sigma * (pose std toward the wall) beyond the
+    # planned wall margin. In sim (8 seeds) 0 let the square's corners reach 7.7 cm past the
+    # edge; 1.0 (with wall_margin 5 cm) keeps them within millimetres of it.
+    edge_k_sigma: 1.0
     fence_inset: 0.0        # m: the fence is the arena edge itself
     escape_tolerance: 0.03  # m the estimated body may be past the edge before Escape fires
     escape_release: 0.04

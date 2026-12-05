@@ -42,7 +42,10 @@ class CoverageGrid:
         u = c * dx + s * dy
         v = -s * dx + c * dy
         half = fp.half_width - shrink
-        mask = (u <= fp.front) & (u >= -fp.back) & (np.abs(v) <= half)
+        if fp.is_disc:
+            mask = u * u + v * v <= half * half
+        else:
+            mask = (u <= fp.front) & (u >= -fp.back) & (np.abs(v) <= half)
         block = self.covered[j0:j1, i0:i1]
         new = mask & ~block
         count = int(new.sum())

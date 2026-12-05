@@ -30,15 +30,42 @@ from robot_control.world_model import world_from_dict, WorldError
 
 @dataclass
 class Footprint:
-    """Chassis rectangle relative to the turning point (midpoint of the wheel axle)."""
+    """
+    Chassis shape relative to the turning point (midpoint of the wheel axle).
+
+    shape 'rect': a rectangle front / back / half_width from the turning point.
+    shape 'disc': a round chassis of radius half_width centred on the turning point
+    (Footprint.disc(r)); front and back are then r too.
+    """
 
     front: float = 0.10       # m from the turning point to the front edge
     back: float = 0.06        # m to the back edge
     half_width: float = 0.08  # m to either side
+    shape: str = 'rect'
+
+    @classmethod
+    def disc(cls, radius):
+        return cls(front=radius, back=radius, half_width=radius, shape='disc')
+
+    @classmethod
+    def from_dict(cls, data):
+        """Build one from {'radius': r} (round chassis) or {'front', 'back', 'half_width'}."""
+        data = dict(data or {})
+        if 'radius' in data:
+            if len(data) > 1:
+                raise WorldError('footprint: give either radius or front/back/half_width')
+            return cls.disc(float(data['radius']))
+        return cls(**{k: float(v) for k, v in data.items()})
+
+    @property
+    def is_disc(self):
+        return self.shape == 'disc'
 
     @property
     def radius(self):
         """Distance to the farthest point: what a turn in place sweeps."""
+        if self.is_disc:
+            return self.half_width
         return math.hypot(max(self.front, self.back), self.half_width)
 
     @property
@@ -55,6 +82,8 @@ class Footprint:
 
     def reach(self, theta, nx, ny):
         """How far the body extends from the turning point in the direction (nx, ny)."""
+        if self.is_disc:
+            return self.half_width
         c, s = math.cos(theta), math.sin(theta)
         best = -math.inf
         for u, v in ((self.front, self.half_width), (self.front, -self.half_width),
@@ -107,7 +136,7 @@ class CoverageConfig:
     @classmethod
     def from_dict(cls, data):
         data = dict(data or {})
-        fp = Footprint(**{k: float(v) for k, v in (data.pop('footprint', None) or {}).items()})
+        fp = Footprint.from_dict(data.pop('footprint', None))
         kwargs = {}
         for name, default in vars(cls()).items():
             if name in data and name != 'footprint':

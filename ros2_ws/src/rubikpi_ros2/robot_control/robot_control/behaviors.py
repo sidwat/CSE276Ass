@@ -37,6 +37,10 @@ class BehaviorParams:
     max_cross_angle: float = 0.6    # rad, cap of that correction
     turn_threshold: float = 0.45    # rad: larger heading errors are fixed by turning in place
     end_tolerance: float = 0.02     # m: a leg is done this close to its end (along the leg)
+    # Edge legs: shift the line inward by edge_k_sigma * (pose std toward the wall) minus the
+    # wall margin already planned, so the robot hugs the wall only as closely as it knows where
+    # it is (sideways position along a wall is the weakly observed one)
+    edge_k_sigma: float = 1.0
     # EscapeFence
     fence_inset: float = 0.0        # m inside the arena edge where the fence lies
     escape_tolerance: float = 0.03  # m the estimated body may be past the fence before escaping
@@ -266,11 +270,25 @@ class LegTracker:
     measured along the leg, so an overshoot or a sideways offset never sends it back.
     """
 
-    def __init__(self, legs, p, gains):
+    def __init__(self, legs, p, gains, size=None, wall_margin=0.0):
         self.legs, self.p, self.gains = legs, p, gains
         self.index = 0
         self.turning = True
         self.max_cross = {}   # lane number -> worst |cross-track| while driving it (estimate)
+        self.wall_margin = wall_margin
+        self.edge_offset = 0.0  # m the current edge line is shifted inward (for logs/tests)
+        # edge legs: inward normal of the wall they run along, and which side of the leg it is
+        self.wall = {}
+        if size is not None:
+            for i, leg in enumerate(legs):
+                if leg.kind != 'edge' or leg.length < 1e-6:
+                    continue
+                mx, my = (leg.a[0] + leg.b[0]) / 2.0, (leg.a[1] + leg.b[1]) / 2.0
+                d, nx, ny = min((mx, 1.0, 0.0), (size - mx, -1.0, 0.0), (my, 0.0, 1.0),
+                                (size - my, 0.0, -1.0))
+                ux = (leg.b[0] - leg.a[0]) / leg.length
+                uy = (leg.b[1] - leg.a[1]) / leg.length
+                self.wall[i] = (nx, ny, 1.0 if -uy * nx + ux * ny > 0 else -1.0)
 
     @property
     def done(self):
@@ -286,7 +304,7 @@ class LegTracker:
         rx, ry = x - leg.a[0], y - leg.a[1]
         return length, rx * ux + ry * uy, ux * ry - uy * rx, math.atan2(uy, ux)
 
-    def update(self, x, y, theta):
+    def update(self, x, y, theta, cov=None):
         p = self.p
         while not self.done:
             leg = self.legs[self.index]
@@ -300,6 +318,13 @@ class LegTracker:
             break
         if self.done:
             return 0.0, 0.0
+        self.edge_offset = 0.0
+        if cov is not None and self.index in self.wall and p.edge_k_sigma > 0.0:
+            nx, ny, side = self.wall[self.index]
+            std_n = math.sqrt(max(0.0, nx * nx * cov[0, 0] + 2 * nx * ny * cov[0, 1]
+                                  + ny * ny * cov[1, 1]))
+            self.edge_offset = max(0.0, p.edge_k_sigma * std_n - self.wall_margin)
+            cross -= side * self.edge_offset   # the line moves to the inward side
         target = psi - clamp(math.atan(p.cross_gain * cross), -p.max_cross_angle,
                              p.max_cross_angle)
         err = wrap_angle(target - theta)
@@ -332,7 +357,7 @@ class Cover(Behavior):
     def __init__(self, plan, p, gains, strategy='lawnmower', bounce_time=480.0):
         self.strategy = strategy
         self.p, self.gains = p, gains
-        self.tracker = LegTracker(plan.legs, p, gains)
+        self.tracker = LegTracker(plan.legs, p, gains, plan.size, plan.cfg.wall_margin)
         self.bounce_time = bounce_time
         self.rng = random.Random(p.seed)
         self.heading = None
@@ -355,7 +380,7 @@ class Cover(Behavior):
                 bb['coverage_done'] = True
                 bb['turning'] = False
                 return None
-            v, w = self.tracker.update(s.x, s.y, s.theta)
+            v, w = self.tracker.update(s.x, s.y, s.theta, s.cov)
             bb['turning'] = v == 0.0 and w != 0.0
             return v, w
         # bounce baseline: straight lines, a new random inward heading after every escape
