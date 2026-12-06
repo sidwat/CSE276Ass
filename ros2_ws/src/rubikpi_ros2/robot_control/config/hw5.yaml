@@ -5,13 +5,16 @@
 velocity_control_node:
   ros__parameters:
     speed_per_unit: 1.26
-    wheel_base: 0.73
+    wheel_base: 0.68
     wheel_trim: -0.06
 
     use_vision: true
     use_slam: false         # known map: the virtual fence must stay fixed in the world frame
     camera_frame: camera_frame
-    camera_x: 0.1           # m, camera lens ahead of the point the robot turns about
+    # m, camera lens ahead of the point the robot turns about. MEASURE: both HW5 runs read
+    # every tag ~3 cm too far even while standing still, which a camera_x ~3 cm too large
+    # causes (0.10 would put the lens 1 cm beyond the front of the 18 cm chassis).
+    camera_x: 0.085
     camera_y: 0.0
     camera_yaw: 0.0
     camera_upside_down: false
@@ -31,7 +34,7 @@ velocity_control_node:
     # --- Turning in place and the Dock layer (WaypointController gains, HW4 values) ---
     pos_tolerance: 0.03
     heading_tolerance: 0.08
-    replan_distance: 0.1
+    replan_distance: 0.05
     pass_radius: 0.06
     settle_time: 1.0
     pause_at_waypoint: 0.0
@@ -52,8 +55,10 @@ velocity_control_node:
     approach_dist: 0.10
     k_heading: 2.5          # rad/s per rad of heading error while driving
     max_drive_w: 0.8
-    cross_gain: 5.0         # rad of heading correction per m off the lane line
-    max_cross_angle: 0.6
+    # Softer than before (5.0 / 0.6): a few cm of sideways correction no longer swings the
+    # heading by up to 34 degrees, so the robot weaves less along the lanes.
+    cross_gain: 3.0         # rad of heading correction per m off the lane line
+    max_cross_angle: 0.35
     turn_threshold: 0.45    # rad: larger errors are fixed by turning in place
     end_tolerance: 0.02
     # Edge pass: shift the line inward by edge_k_sigma * (pose std toward the wall) beyond the
@@ -81,7 +86,10 @@ velocity_control_node:
 
     # --- EKF noise (robot_control/localization.py NoiseParams) ---
     odom_dist_std: 0.1
-    odom_turn_std: 0.5
+    # rad of heading error per rad turned. Was 0.5: a 90 degree turn then claimed 0.63 rad of
+    # heading doubt, which caused 150 stop-and-confirm pauses and let bad sightings through the
+    # gate (jumps up to 43 cm). The robot really turns within ~8% (`hw5 diagnose`).
+    odom_turn_std: 0.15
     odom_drift_std: 0.05
     range_std: 0.02
     range_std_per_m: 0.03

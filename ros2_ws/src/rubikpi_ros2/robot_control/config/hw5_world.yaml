@@ -15,14 +15,14 @@ obstacles: []          # optional keep-out boxes (HW4 format); none for HW5
 
 # --- The robot ---------------------------------------------------------------------------------
 # The whole chassis is the "brush": everything under its footprint counts as covered.
-# Measured 2026-12-04: a 16 cm x 16 cm square, the wheel axle midpoint (the point it turns
+# Measured 2026-12-05: an 18 cm x 18 cm square, the wheel axle midpoint (the point it turns
 # about) taken as its centre. Distances from that point: front / back edge, half the width.
 # (A round chassis would be given as radius: r instead.)
 coverage:
   footprint:
-    front: 0.08        # m
-    back: 0.08         # m
-    half_width: 0.08   # m
+    front: 0.09        # m
+    back: 0.09         # m
+    half_width: 0.09   # m
   tool_width: 0.0      # m swept per lane; 0 = the whole chassis width (2 * half_width)
   # Lateral error each lane may have and still overlap its neighbours: lanes are spaced
   # width - 2 * cross_track, i.e. neighbouring lanes overlap by 2 * cross_track.
@@ -36,8 +36,10 @@ coverage:
   wall_margin: 0.05
   # Gap kept where the robot turns or drives at a wall (corners, lane ends): along a wall the
   # along-track estimate is weaker than the sideways one (the tags that would fix it are out of
-  # view). Turn inset = corner radius (11.3 cm) + end_margin; the dock is there.
-  end_margin: 0.08
+  # view). Turn inset = corner radius (12.7 cm) + end_margin; the dock is there.
+  # 10 cm: in sim with the measured range bias it halved the worst lane-end overshoot at no
+  # coverage cost (the edge pass sweeps those ends anyway).
+  end_margin: 0.10
   edge_pass: true      # sweep along all four edges first (covers the band lanes cannot reach)
   lane_axis: x         # lanes run east-west: the camera faces the east / west wall tags
   jog: 0.35            # m over which the edge pass slides from the turn inset to the wall

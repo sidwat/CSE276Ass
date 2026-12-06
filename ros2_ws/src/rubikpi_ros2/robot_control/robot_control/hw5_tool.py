@@ -175,7 +175,8 @@ def cmd_plan(args):
 def simulate(world, plan, params, strategy=None, seed=0, cruise_v=None, dt=0.05,
              camera_period=0.2, p_detect=0.35, p_detect_turning=0.05, half_fov=0.6,
              min_range=0.35, v_scale=1.04, w_scale=0.94, veer=0.03,
-             place_std=(0.01, 0.01, 0.02), outlier_prob=0.01, log_every=2):
+             place_std=(0.01, 0.01, 0.02), outlier_prob=0.01, log_every=2,
+             range_scale=1.0, range_bias=0.0):
     """
     Run the HW5 controller (behaviors.Arbiter) and the EKF against a simulated robot.
 
@@ -184,7 +185,8 @@ def simulate(world, plan, params, strategy=None, seed=0, cruise_v=None, dt=0.05,
     a camera camera_x ahead of the turning point, at least min_range away, at most
     max_tag_range) is detected with probability p_detect, or p_detect_turning while turning
     (motion blur). With the defaults that is about 1-2 accepted sightings per second, as in
-    the HW4 robot logs. Returns a dict of time series.
+    the HW4 robot logs. range_scale / range_bias distort every range like a wrong tag size or
+    camera_x (the first HW5 robot runs read ~2% + 3 cm long). Returns a dict of time series.
     """
     rng = random.Random(seed)
     gains = pick(Gains, params)
@@ -239,6 +241,7 @@ def simulate(world, plan, params, strategy=None, seed=0, cruise_v=None, dt=0.05,
                     z = (r * rng.uniform(0.6, 1.4), b + rng.uniform(-0.3, 0.3),
                          o + rng.uniform(-1.0, 1.0))
                 else:
+                    r = r * range_scale + range_bias   # a miscalibrated camera / camera_x
                     z = (r + rng.gauss(0, 0.01 + 0.02 * r), b + rng.gauss(0, 0.015),
                          o + rng.gauss(0, 0.1))
                 ok, _ = ekf.correct(z, lm, stamp=t)
@@ -460,6 +463,10 @@ def evaluate(run_dir, quiet=False, plot=True):
     moving = [i for i, lay in enumerate(layers) if lay not in ('wait',)]
     est = CoverageGrid(world.size)
     est_frac = est.stamp_path([tuple(P[i]) for i in moving], cfg.footprint, times=T[moving])
+    # the estimate is only good to a few cm: count only what a body narrower by cross_track on
+    # each side would have covered, i.e. what is still covered if every pose was that far off
+    cons = CoverageGrid(world.size)
+    cons.stamp_path([tuple(P[i]) for i in moving], cfg.footprint, shrink=cfg.cross_track)
     truth = read_csv(os.path.join(run_dir, 'truth.csv'))
     tru = None
     if truth:
@@ -500,7 +507,8 @@ def evaluate(run_dir, quiet=False, plot=True):
         'run': os.path.basename(run_dir), 'simulated': bool(info.get('simulated', False)),
         'strategy': strategy, 'completed': info.get('completed'),
         'halt_reason': info.get('halt_reason'), 'time_s': float(T[-1]),
-        'coverage_est': est.fraction(), 't90_est_s': est.time_to(0.9),
+        'coverage_est': est.fraction(), 'coverage_est_conservative': cons.fraction(),
+        't90_est_s': est.time_to(0.9),
         't95_est_s': est.time_to(0.95),
         'interior_holes_est': [list(h) for h in est.interior_holes(inset)[:10]],
         'lane_cross_est_p50_m': float(np.percentile(cross_est, 50)) if cross_est else None,
@@ -590,6 +598,9 @@ def results_markdown(s):
              f'| run time | {mins(s["time_s"])} (plan estimate {mins(p["time_estimate_s"])}) |',
              f'| ended by | {s["halt_reason"]} |',
              f'| coverage, estimated trajectory | {pct(s["coverage_est"])} |']
+    if 'coverage_est_conservative' in s:
+        lines.append(f'| coverage if every pose was off by cross_track sideways | '
+                     f'{pct(s["coverage_est_conservative"])} |')
     if 'coverage_true' in s:
         lines.append(f'| coverage, true trajectory | {pct(s["coverage_true"])} |')
     lines += [f'| plan: nominal / guaranteed / ceiling | {pct(p["coverage_nominal"])} / '
@@ -748,6 +759,25 @@ def diagnose(run_dir):
                      f'-> ({X[i + 1, 0]:.2f}, {X[i + 1, 1]:.2f}), {where} [{lay[i]}]')
     out['edge_episodes'] = n_ep
     out['jumps_over_5cm'] = int(np.sum(mag > 0.05))
+    # sideways corrections while driving lanes: how far off its line the robot really was
+    plan = plan_coverage(world, cfg)
+    legs = [int(r['leg']) for r in rows]
+    side = []
+    for i in range(len(rows) - 1):
+        if not drive[i] or legs[i] >= len(plan.legs) or plan.legs[legs[i]].kind != 'lane':
+            continue
+        h = plan.legs[legs[i]].heading
+        side.append(abs(-jx[i] * math.sin(h) + jy[i] * math.cos(h)))
+    side = np.array([v for v in side if v > 0.005])
+    if side.size:
+        p95 = float(np.percentile(side, 95))
+        out['lane_side_correction_p95_m'] = p95
+        lines += ['', '## Lane spacing', '',
+                  f'Sideways corrections while driving lanes: median '
+                  f'{100 * np.median(side):.1f} cm, 95th percentile {100 * p95:.1f} cm '
+                  f'(cross_track is {100 * cfg.cross_track:.1f} cm; lanes overlap by 2 x '
+                  f'cross_track). cross_track near the 95th percentile '
+                  f'keeps neighbouring lanes overlapping.']
     lines += ['', f'{out["jumps_over_5cm"]} corrections larger than 5 cm in one 0.1 s step.']
     return '\n'.join(lines) + '\n', out
 
