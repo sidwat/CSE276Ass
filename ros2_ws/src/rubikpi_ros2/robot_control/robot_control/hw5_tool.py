@@ -9,6 +9,8 @@ HW5 coverage: plan, simulate and evaluate runs (no ROS needed).
   ros2 run robot_control hw5 compare [--seed N]      lawnmower vs bounce, same robot and seed
   ros2 run robot_control hw5 speeds [--speeds ...] [--seeds N]   cruise speed sweep (sim)
   ros2 run robot_control hw5 eval [RUN]              coverage, layers, fence, lane error, plots
+  ros2 run robot_control hw5 diagnose [RUN]          calibration (speed, turn, veer), tag biases,
+                                                     edge contacts (robot runs)
   ros2 run robot_control hw5 list                    runs in <workspace>/hw5_logs
 
 RUN is a run folder, a unique part of its name, or 'latest' (default).
@@ -525,6 +527,17 @@ def evaluate(run_dir, quiet=False, plot=True):
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, 'summary.json'), 'w') as f:
         json.dump(summary, f, indent=1, default=float)
+    if not summary['simulated'] and os.path.exists(os.path.join(run_dir, 'measurements.csv')):
+        try:
+            dmd, dout = diagnose(run_dir)
+            summary['diagnostics'] = dout
+            os.makedirs(out, exist_ok=True)
+            with open(os.path.join(out, 'diagnostics.md'), 'w') as f:
+                f.write(dmd)
+            with open(os.path.join(out, 'diagnostics.json'), 'w') as f:
+                json.dump(dout, f, indent=1)
+        except Exception as e:  # noqa: BLE001  (diagnostics must not break the scoring)
+            print(f'(diagnostics failed: {e})', file=sys.stderr)
     md = results_markdown(summary)
     with open(os.path.join(out, 'results.md'), 'w') as f:
         f.write(md)
@@ -596,6 +609,159 @@ def results_markdown(s):
               '| time per layer | ' + ', '.join(
                   f'{k} {v:.0f} s' for k, v in sorted(s['time_in_layer_s'].items())) + ' |']
     return '\n'.join(lines) + '\n'
+
+
+# --- diagnostics (robot runs) ------------------------------------------------------------------
+
+def _wrap_arr(a):
+    return np.arctan2(np.sin(a), np.cos(a))
+
+
+def diagnose(run_dir):
+    """
+    Calibration and localization checks from a run's logs. Returns (markdown, dict).
+
+    Every tag correction is compared with what the commands predicted: a consistent pull
+    backwards along the heading means the robot drives shorter than speed_per_unit says, a
+    consistent heading correction means it veers or turns less than commanded, and range
+    residuals of stationary sightings show a camera / tag-size offset (no odometry involved).
+    """
+    import bisect
+    world, cfg = load_coverage(os.path.join(run_dir, 'world.yaml'))
+    params = load_params(os.path.join(run_dir, 'params.yaml'))
+    rows = read_csv(os.path.join(run_dir, 'coverage_log.csv'))
+    meas = read_csv(os.path.join(run_dir, 'measurements.csv'))
+    if not rows:
+        raise FileNotFoundError(f'{run_dir}: no coverage_log.csv rows')
+    T = np.array([float(r['t']) for r in rows])
+    X = np.array([[float(r['x']), float(r['y']), float(r['theta'])] for r in rows])
+    V = np.array([float(r['v']) for r in rows])
+    W = np.array([float(r['w']) for r in rows])
+    lay = np.array([r['layer'] for r in rows])
+    dt = np.diff(T)
+    dth = _wrap_arr(np.diff(X[:, 2]))
+    jx = np.diff(X[:, 0]) - V[:-1] * np.cos(X[:-1, 2]) * dt
+    jy = np.diff(X[:, 1]) - V[:-1] * np.sin(X[:-1, 2]) * dt
+    along = jx * np.cos(X[:-1, 2]) + jy * np.sin(X[:-1, 2])
+    drive = (V[:-1] > 0) & (lay[:-1] == 'cover')
+    turn = (V[:-1] == 0) & (W[:-1] != 0)
+    driven = float(np.sum(V[:-1][drive] * dt[drive]))
+    out = {'driven_commanded_m': driven}
+    spu = float(params.get('speed_per_unit', 1.26))
+    base = float(params.get('wheel_base', 0.68))
+    trim = float(params.get('wheel_trim', 0.0))
+    cruise = float(params.get('cruise_v', 0.25))
+    if driven > 1.0:
+        scale = 1.0 + float(along[drive].sum()) / driven
+        drift = float(np.sum(dth[drive] - W[:-1][drive] * dt[drive])) / driven
+        out.update({'drive_scale': scale, 'speed_per_unit_suggested': spu * scale,
+                    'drift_rad_per_m': drift,
+                    'wheel_trim_suggested': trim - drift * base / 2.0})
+    cmd = W[:-1][turn] * dt[turn]
+    if np.abs(cmd).sum() > 1.0:
+        tscale = float(np.sum(np.sign(cmd) * dth[turn]) / np.abs(cmd).sum())
+        out.update({'turn_scale': tscale, 'wheel_base_suggested': base / tscale})
+    lines = [f'# Diagnostics: {os.path.basename(run_dir)}', '',
+             '## Motion calibration (from tag corrections)', '',
+             '| check | measured | current | suggested |', '|---|---|---|---|']
+    wheel_cmd = cruise / spu
+    if 'drive_scale' in out:
+        lines.append(f'| distance actually driven / commanded | {out["drive_scale"]:.3f} | '
+                     f'speed_per_unit {spu:.3f} | {out["speed_per_unit_suggested"]:.3f} (valid '
+                     f'at wheel command {wheel_cmd:.2f}, i.e. cruise {cruise:.2f} m/s) |')
+        lines.append(f'| heading drift while driving | {out["drift_rad_per_m"]:+.3f} rad/m '
+                     f'(+ = veers left) | wheel_trim {trim:+.3f} | '
+                     f'{out["wheel_trim_suggested"]:+.3f} |')
+    if 'turn_scale' in out:
+        lines.append(f'| turn actually made / commanded | {out["turn_scale"]:.3f} | wheel_base '
+                     f'{base:.3f} | {out["wheel_base_suggested"]:.3f} |')
+    min_cmd = float(params.get('min_wheel_cmd', 0.15))
+    if wheel_cmd < min_cmd * 1.5:
+        lines += ['', f'Cruise wheel command {wheel_cmd:.3f} is within 1.5x of the dead-band '
+                  f'({min_cmd:.2f}): the motors are slow and mismatched there, so calibrate at '
+                  f'this command or drive faster.']
+    if meas:
+        lt = T - T[0]
+        acc = [r for r in meas if r['accepted'] == '1']
+        tmax = max(float(r['t']) for r in meas)
+        groups = {'stationary >= 1 s': [], 'turning': [], 'driving': []}
+        for r in acc:
+            i = min(len(lt) - 1, bisect.bisect_left(lt, float(r['t'])))
+            j0 = max(0, i - 10)
+            still = np.all(V[j0:i + 1] == 0) and np.all(W[j0:i + 1] == 0)
+            key = 'stationary >= 1 s' if still else ('turning' if V[i] == 0 else 'driving')
+            groups[key].append(float(r['range']) - float(r['exp_range']))
+        lines += ['', '## Tag sightings', '',
+                  f'{len(meas)} sightings, {len(acc)} accepted '
+                  f'({100 * len(acc) / len(meas):.0f}%),'
+                  f' {len(acc) / max(tmax, 1):.2f} accepted/s.', '',
+                  '| when | n | range residual (measured - expected) |', '|---|---|---|']
+        for k, v in groups.items():
+            if v:
+                lines.append(f'| {k} | {len(v)} | {100 * np.mean(v):+.1f} cm |')
+        lines += ['', 'A stationary residual far from 0 is a sensor offset (camera_x, tag size, '
+                  'tag positions); a larger one while driving adds odometry error.', '',
+                  '| tag | sightings | accepted | range m | range residual cm | bearing residual '
+                  'deg (sd) |', '|---|---|---|---|---|---|']
+        by = {}
+        for r in meas:
+            by.setdefault(r['tag'], []).append(r)
+        for tag in sorted(by, key=lambda t: (len(t), t)):
+            rs = by[tag]
+            a = [r for r in rs if r['accepted'] == '1'] or rs
+            dr = np.array([float(r['range']) - float(r['exp_range']) for r in a])
+            db = np.degrees(_wrap_arr(np.array([float(r['bearing']) - float(r['exp_bearing'])
+                                                for r in a])))
+            rg = [float(r['range']) for r in rs]
+            ok = sum(r['accepted'] == '1' for r in rs)
+            lines.append(f'| {tag} | {len(rs)} | {100 * ok / len(rs):.0f}% | {min(rg):.2f}-'
+                         f'{max(rg):.2f} | {100 * dr.mean():+.1f} | {db.mean():+.1f} '
+                         f'({db.std():.1f}) |')
+    # edge contacts and the corrections that revealed them
+    gaps = np.array([min(body_gaps(world.size, cfg.footprint, *p))[0] for p in X])
+    mag = np.hypot(jx, jy)
+    lines += ['', '## Close to or past the edge (estimated body gap < 1 cm)', '']
+    i, n_ep = 0, 0
+    while i < len(rows):
+        if gaps[i] < 0.01 and lay[i] != 'wait':
+            j = i
+            while j < len(rows) and gaps[j] < 0.01:
+                j += 1
+            k = i + int(np.argmin(gaps[i:j]))
+            g = min(body_gaps(world.size, cfg.footprint, *X[k]))
+            lines.append(f'- t = {T[i]:.1f}-{T[j - 1]:.1f} s: {100 * g[0]:+.1f} cm at the {g[1]} '
+                         f'edge, ({X[k, 0]:.2f}, {X[k, 1]:.2f}), layer {lay[k]}')
+            n_ep += 1
+            i = j
+        else:
+            i += 1
+    if not n_ep:
+        lines.append('- none')
+    big = [i for i in np.argsort(mag)[::-1][:8] if mag[i] > 0.05]
+    lines += ['', '## Largest single corrections (the estimate was this far off just before)', '']
+    for i in sorted(big):
+        g0 = min(body_gaps(world.size, cfg.footprint, *X[i]))
+        toward = (jx[i] * g0[2] + jy[i] * g0[3]) < 0
+        where = (f'TOWARD the {g0[1]} edge (body gap {100 * g0[0]:.1f} -> '
+                 f'{100 * gaps[i + 1]:.1f} cm)' if toward else f'away from the {g0[1]} edge')
+        lines.append(f'- t = {T[i]:.1f} s: {100 * mag[i]:.0f} cm, ({X[i, 0]:.2f}, {X[i, 1]:.2f}) '
+                     f'-> ({X[i + 1, 0]:.2f}, {X[i + 1, 1]:.2f}), {where} [{lay[i]}]')
+    out['edge_episodes'] = n_ep
+    out['jumps_over_5cm'] = int(np.sum(mag > 0.05))
+    lines += ['', f'{out["jumps_over_5cm"]} corrections larger than 5 cm in one 0.1 s step.']
+    return '\n'.join(lines) + '\n', out
+
+
+def cmd_diagnose(args):
+    run = resolve_run(args.run)
+    md, out = diagnose(run)
+    os.makedirs(os.path.join(run, 'eval'), exist_ok=True)
+    with open(os.path.join(run, 'eval', 'diagnostics.md'), 'w') as f:
+        f.write(md)
+    with open(os.path.join(run, 'eval', 'diagnostics.json'), 'w') as f:
+        json.dump(out, f, indent=1)
+    print(md)
+    return 0
 
 
 def cmd_eval(args):
@@ -741,6 +907,9 @@ def main(argv=None):
     p.add_argument('--quiet', action='store_true')
     p.add_argument('--no-plot', action='store_true')
     p.set_defaults(func=cmd_eval)
+    p = sub.add_parser('diagnose')
+    p.add_argument('run', nargs='?', default='latest')
+    p.set_defaults(func=cmd_diagnose)
     p = sub.add_parser('list')
     p.set_defaults(func=cmd_list)
     args = ap.parse_args(argv)
