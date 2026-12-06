@@ -5,7 +5,7 @@
 velocity_control_node:
   ros__parameters:
     speed_per_unit: 1.26
-    wheel_base: 0.68
+    wheel_base: 0.73
     wheel_trim: -0.06
 
     use_vision: true
@@ -47,8 +47,8 @@ velocity_control_node:
     realign_angle: 0.3
 
     # --- Behaviour layers (robot_control/behaviors.py BehaviorParams) ---
-    cruise_v: 0.25          # m/s along lanes and edges (see `hw5 speeds`)
-    approach_v: 0.20        # m/s over the last approach_dist before a sharp turn
+    cruise_v: 0.35          # m/s along lanes and edges (see `hw5 speeds`)
+    approach_v: 0.25        # m/s over the last approach_dist before a sharp turn
     approach_dist: 0.10
     k_heading: 2.5          # rad/s per rad of heading error while driving
     max_drive_w: 0.8
