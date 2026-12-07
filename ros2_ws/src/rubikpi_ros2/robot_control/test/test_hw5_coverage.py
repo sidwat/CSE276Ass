@@ -132,7 +132,7 @@ def test_world_file_loads_and_plans():
     # the plan starts with a short link from the taped start spot to the SW turn inset
     c = cfg.footprint.radius + cfg.end_margin
     assert plan.legs[0].a == pytest.approx(world.start[:2])
-    assert plan.legs[0].length < 0.15 and plan.legs[1].a == pytest.approx((c, c))
+    assert plan.legs[0].length < 0.1 and plan.legs[1].a == pytest.approx((c, c))
 
 
 def test_round_footprint_reaches_its_radius_every_way():

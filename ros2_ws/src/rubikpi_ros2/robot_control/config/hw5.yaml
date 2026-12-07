@@ -1,7 +1,6 @@
-# Parameters for roomba_node in HW5 (coverage), see launch/hw5_launch.py. Landmarks, the chassis
-# footprint, the start pose and the coverage geometry are NOT here: they are in
-# config/hw5_world.yaml. Motion calibration and EKF noise are copied from hw4.yaml; re-check
-# speed_per_unit at the start of each session (battery drift). hw5 sim reads this file too.
+# Parameters for roomba_node in HW5. Landmarks, the chassis
+# footprint, the start pose and the coverage geometry are in
+# config/hw5_world.yaml. Motion calibration and EKF noise are copied from hw4.yaml
 velocity_control_node:
   ros__parameters:
     speed_per_unit: 1.26
@@ -11,10 +10,7 @@ velocity_control_node:
     use_vision: true
     use_slam: false         # known map: the virtual fence must stay fixed in the world frame
     camera_frame: camera_frame
-    # m, camera lens ahead of the point the robot turns about. MEASURE: both HW5 runs read
-    # every tag ~3 cm too far even while standing still, which a camera_x ~3 cm too large
-    # causes (0.10 would put the lens 1 cm beyond the front of the 18 cm chassis).
-    camera_x: 0.085
+    camera_x: 0.1           # m, camera lens ahead of the point the robot turns about
     camera_y: 0.0
     camera_yaw: 0.0
     camera_upside_down: false
@@ -31,10 +27,9 @@ velocity_control_node:
     max_wheel_cmd: 0.5
     min_wheel_cmd: 0.15     # motor dead-band (0.15 * 1.26 = 0.19 m/s per wheel)
 
-    # --- Turning in place and the Dock layer (WaypointController gains, HW4 values) ---
     pos_tolerance: 0.03
     heading_tolerance: 0.08
-    replan_distance: 0.05
+    replan_distance: 0.1
     pass_radius: 0.06
     settle_time: 1.0
     pause_at_waypoint: 0.0
@@ -49,21 +44,16 @@ velocity_control_node:
     min_w: 1.1
     realign_angle: 0.3
 
-    # --- Behaviour layers (robot_control/behaviors.py BehaviorParams) ---
-    cruise_v: 0.35          # m/s along lanes and edges (see `hw5 speeds`)
-    approach_v: 0.25        # m/s over the last approach_dist before a sharp turn
+    cruise_v: 0.25          # m/s along lanes and edges (see `hw5 speeds`)
+    approach_v: 0.20        # m/s over the last approach_dist before a sharp turn
     approach_dist: 0.10
     k_heading: 2.5          # rad/s per rad of heading error while driving
     max_drive_w: 0.8
-    # Softer than before (5.0 / 0.6): a few cm of sideways correction no longer swings the
-    # heading by up to 34 degrees, so the robot weaves less along the lanes.
-    cross_gain: 3.0         # rad of heading correction per m off the lane line
-    max_cross_angle: 0.35
+    cross_gain: 5.0         # rad of heading correction per m off the lane line
+    max_cross_angle: 0.6
     turn_threshold: 0.45    # rad: larger errors are fixed by turning in place
     end_tolerance: 0.02
-    # Edge pass: shift the line inward by edge_k_sigma * (pose std toward the wall) beyond the
-    # planned wall margin. In sim (8 seeds) 0 let the square's corners reach 7.7 cm past the
-    # edge; 1.0 (with wall_margin 5 cm) keeps them within millimetres of it.
+    
     edge_k_sigma: 1.0
     fence_inset: 0.0        # m: the fence is the arena edge itself
     escape_tolerance: 0.03  # m the estimated body may be past the edge before Escape fires
@@ -84,12 +74,8 @@ velocity_control_node:
     max_run_time: 1500.0
     bounce_spread: 1.2
 
-    # --- EKF noise (robot_control/localization.py NoiseParams) ---
     odom_dist_std: 0.1
-    # rad of heading error per rad turned. Was 0.5: a 90 degree turn then claimed 0.63 rad of
-    # heading doubt, which caused 150 stop-and-confirm pauses and let bad sightings through the
-    # gate (jumps up to 43 cm). The robot really turns within ~8% (`hw5 diagnose`).
-    odom_turn_std: 0.15
+    odom_turn_std: 0.5
     odom_drift_std: 0.05
     range_std: 0.02
     range_std_per_m: 0.03

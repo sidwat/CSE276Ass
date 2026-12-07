@@ -1,60 +1,35 @@
 # HW5 WORLD: every measured input of the coverage runs lives in this one file.
-#
-# Read by: the coverage planner (hw5 plan / hw5_launch.py), the EKF in roomba_node (landmarks and
-# start pose, via world_file) and hw5 sim / hw5 eval. Edit it after measuring the arena.
-#
-# World frame (same as HW3/HW4): origin at the south-west corner, x east, y north, metres,
-# radians, yaw counter-clockwise from +x. The arena was measured as a 3.00 m square (as in HW3):
-# the wall tags sit on its edges at x/y = 0 and 3.00. [0, 3.00]^2 is the area to cover; the
+
+# World frame: origin at the south-west corner, x east, y north, metres,
+# radians, yaw counter-clockwise from +x. [0, 3.00]^2 is the area to cover; the
 # virtual fence is its edge.
 
 arena:
   size: 3.00           # m, measured (nominally 10 ft = 3.048 m)
 
-obstacles: []          # optional keep-out boxes (HW4 format); none for HW5
+obstacles: []
 
-# --- The robot ---------------------------------------------------------------------------------
-# The whole chassis is the "brush": everything under its footprint counts as covered.
-# Measured 2026-12-05: an 18 cm x 18 cm square, the wheel axle midpoint (the point it turns
-# about) taken as its centre. Distances from that point: front / back edge, half the width.
-# (A round chassis would be given as radius: r instead.)
 coverage:
   footprint:
-    front: 0.09        # m
-    back: 0.09         # m
-    half_width: 0.09   # m
+    front: 0.08        # m
+    back: 0.08         # m
+    half_width: 0.08   # m
   tool_width: 0.0      # m swept per lane; 0 = the whole chassis width (2 * half_width)
-  # Lateral error each lane may have and still overlap its neighbours: lanes are spaced
-  # width - 2 * cross_track, i.e. neighbouring lanes overlap by 2 * cross_track.
-  # HW4 logs: estimated track within 2.4 cm of the leg half the time, 5 cm at the 95th
-  # percentile; the new line tracker steers onto the lane line, so 4 cm is conservative.
+  
   cross_track: 0.04
-  # Gap the body keeps from the arena edge when driving along it. Every cm costs about 1.3% of
-  # coverage. The wall tags stand on the edge itself, so the true body should never cross it.
-  # Sim, 16 seeds, with edge_k_sigma 1.0 (config/hw5.yaml): 5 cm -> 93.1% coverage, worst
-  # 4 mm past the edge; 4 cm -> 93.8%, but up to 1.6 cm past it.
-  wall_margin: 0.05
-  # Gap kept where the robot turns or drives at a wall (corners, lane ends): along a wall the
-  # along-track estimate is weaker than the sideways one (the tags that would fix it are out of
-  # view). Turn inset = corner radius (12.7 cm) + end_margin; the dock is there.
-  # 10 cm: in sim with the measured range bias it halved the worst lane-end overshoot at no
-  # coverage cost (the edge pass sweeps those ends anyway).
-  end_margin: 0.10
-  edge_pass: true      # sweep along all four edges first (covers the band lanes cannot reach)
-  lane_axis: x         # lanes run east-west: the camera faces the east / west wall tags
-  jog: 0.35            # m over which the edge pass slides from the turn inset to the wall
-  strategy: lawnmower  # or bounce (random-bounce baseline, for comparison)
-  bounce_time: 600.0   # s the bounce baseline runs before docking
 
-# Start: 15 cm from the south and west edges, facing east. Tape this spot on the floor and
-# place the robot on it for every run. The plan first moves to the turn inset (the dock).
+  wall_margin: 0.05
+
+  end_margin: 0.08
+  edge_pass: true     
+  lane_axis: x        
+  jog: 0.35           
+  strategy: lawnmower 
+  bounce_time: 600.0  
+
 start: [0.15, 0.15, 0.0]
 goal: [0.15, 0.15, 0.0]     # unused by the coverage planner (the world loader requires it)
 
-# --- AprilTag landmarks (36h11, 0.173 m), measured 2026-12-04 ----------------------------------
-# x, y = tag centre; yaw = the direction its printed face points (into the arena). Every id must
-# be in apriltag_ros/cfg/tags_36h11.yaml (0-29 already are). The middle tag of each wall
-# (10-13) is new for HW5.
 landmarks:
   # north wall (faces south)
   - {id: 3,  x: 0.62, y: 3.00, yaw: -1.5708}
