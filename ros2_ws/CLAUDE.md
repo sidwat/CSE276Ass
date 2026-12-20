@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to Claude Code when working with code in this repository.
 
 ## Overview
 
@@ -79,6 +79,24 @@ Drives the physical robot through a separate, non-ROS motor-controller board ove
   pose for the EKF, optional `clearance_guard`) and `initial_pose`. `ros2 run robot_control hw4
   plan|sim|eval|list` (`hw4_tool.py`); `launch/hw4_launch.py mode:=fast|safe` plans at launch
   into `<workspace>/hw4_logs/<mode>_<date>/` with `config/hw4.yaml` node params.
+- **HW4 extra credit, SLAM-mapped obstacle** (`test/test_hw4_slam.py`): `launch/hw4_slam_launch.py
+  mode:=fast|safe [prior_landmarks:=none|walls]` with `config/hw4_world_slam.yaml` (its
+  `obstacles` and box tags are ground truth for sim/eval only; the robot gets `slam.prior`) and
+  `config/hw4_slam.yaml`. `velocity_control` with `slam_plan_mode` runs EKF-SLAM from the world
+  start pose; `slam_obstacle.py` estimates the box from mapped box tags (intersection of per-face
+  bounds and the prior, widened by k·sigma + margin) and `SlamPlanner` replans on it.
+  `ros2 run robot_control hw4_slam sim|eval|prior|list` (`hw4_slam_tool.py`). Box tags must be
+  36h11 (one detector): a second apriltag_node got almost no frames on the RubikPi.
+- **HW5 coverage ("roomba")** (ROS-free modules, `test/test_hw5_coverage.py`):
+  `config/hw5_world.yaml` (arena, 12 wall tags, chassis `coverage.footprint`, lane/margin
+  settings) + `config/hw5.yaml` (node + behaviour params). `coverage_planner.py` (edge pass +
+  boustrophedon lanes spaced `width - 2*cross_track`; turn inset `radius + end_margin`, side
+  inset `half_width + wall_margin`) → `behaviors.py` (subsumption: Halt > EscapeFence >
+  Relocalize > Dock > Cover, fixed-priority `Arbiter`, `LegTracker` cross-track line follower)
+  → `roomba_node.py` (subclass of `VelocityControlNode`, replaces `control_loop`, writes
+  `coverage_log.csv`). `coverage_map.py` scores swept area on a grid. `ros2 run robot_control
+  hw5 plan|sim|compare|speeds|eval|list` (`hw5_tool.py`); `launch/hw5_launch.py
+  [strategy:=bounce] [cruise_v:=..]` plans at launch into `<workspace>/hw5_logs/`.
 
 ### `robot_vision` (ament_cmake)
 

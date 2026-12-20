@@ -1,0 +1,49 @@
+# HW5 WORLD: every measured input of the coverage runs lives in this one file.
+
+# World frame: origin at the south-west corner, x east, y north, metres,
+# radians, yaw counter-clockwise from +x. [0, 3.00]^2 is the area to cover; the
+# virtual fence is its edge.
+
+arena:
+  size: 3.00           # m, measured (nominally 10 ft = 3.048 m)
+
+obstacles: []
+
+coverage:
+  footprint:
+    front: 0.08        # m
+    back: 0.08         # m
+    half_width: 0.08   # m
+  tool_width: 0.0      # m swept per lane; 0 = the whole chassis width (2 * half_width)
+  
+  cross_track: 0.04
+
+  wall_margin: 0.05
+
+  end_margin: 0.08
+  edge_pass: true     
+  lane_axis: x        
+  jog: 0.35           
+  strategy: lawnmower 
+  bounce_time: 600.0  
+
+start: [0.15, 0.15, 0.0]
+goal: [0.15, 0.15, 0.0]     # unused by the coverage planner (the world loader requires it)
+
+landmarks:
+  # north wall (faces south)
+  - {id: 3,  x: 0.62, y: 3.00, yaw: -1.5708}
+  - {id: 13, x: 1.30, y: 3.00, yaw: -1.5708}
+  - {id: 1,  x: 2.38, y: 3.00, yaw: -1.5708}
+  # west wall (faces east)
+  - {id: 8,  x: 0.00, y: 0.74, yaw: 0.0}
+  - {id: 12, x: 0.00, y: 1.51, yaw: 0.0}
+  - {id: 4,  x: 0.00, y: 2.27, yaw: 0.0}
+  # south wall (faces north)
+  - {id: 9,  x: 0.49, y: 0.00, yaw: 1.5708}
+  - {id: 11, x: 1.50, y: 0.00, yaw: 1.5708}
+  - {id: 5,  x: 2.43, y: 0.00, yaw: 1.5708}
+  # east wall (faces west)
+  - {id: 0,  x: 3.00, y: 0.57, yaw: 3.1416}
+  - {id: 10, x: 3.00, y: 1.37, yaw: 3.1416}
+  - {id: 7,  x: 3.00, y: 2.38, yaw: 3.1416}

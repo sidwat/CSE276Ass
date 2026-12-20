@@ -43,6 +43,7 @@ class World:
     landmarks: dict = field(default_factory=dict)   # id or family:id -> (x, y, yaw)
     planner: dict = field(default_factory=dict)     # raw 'planner' section of the yaml
     source: str = ''
+    slam: dict = field(default_factory=dict)        # raw 'slam' section (extra credit, SLAM)
 
     # --- clearance --------------------------------------------------------------------------
 
@@ -145,7 +146,16 @@ def world_from_dict(data, source=''):
             if sx <= 0 or sy <= 0:
                 raise WorldError(f'obstacle {i}: size must be positive')
             boxes.append(Box(float(cx), float(cy), float(sx) / 2.0, float(sy) / 2.0))
-        radius = float(data['robot']['radius'])
+        robot = data.get('robot') or {}
+        if 'radius' in robot:
+            radius = float(robot['radius'])
+        else:  # HW5: the farthest point of the chassis footprint from the turning point
+            fp = data['coverage']['footprint']
+            if 'radius' in fp:
+                radius = float(fp['radius'])
+            else:
+                radius = math.hypot(max(float(fp['front']), float(fp['back'])),
+                                    float(fp['half_width']))
         start = _pose(data['start'], 'start')
         goal = _pose(data['goal'], 'goal', allow_null_theta=True)
         landmarks = {}
@@ -162,7 +172,7 @@ def world_from_dict(data, source=''):
             raise
         raise WorldError(f'{source or "world"}: malformed entry ({e!r})') from e
     world = World(size, boxes, radius, start, goal, landmarks, dict(data.get('planner') or {}),
-                  source)
+                  source, dict(data.get('slam') or {}))
     for name, p in (('start', start), ('goal', goal)):
         if not (0.0 < p[0] < size and 0.0 < p[1] < size):
             raise WorldError(f'{name} ({p[0]}, {p[1]}) is outside the {size} m arena')
